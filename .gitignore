@@ -2,3 +2,7 @@ loadgen/build/
 libmlperf_loadgen.a
 __pycache__/
 generated/
+.conda/
+resnet_output/
+loadgen/mlcommons_loadgen.egg-info/
+settings.json
