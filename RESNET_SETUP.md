@@ -118,3 +118,61 @@ TestScenario.SingleStream qps=91.38, mean=0.0103, time=1.094, acc=80.000%, queri
 额外独立读取 `mlperf_log_accuracy.json` 的预测并与 `val_map.txt` 比较，确认有 100 条不同图片的预测、其中 80 条正确，与 `results.json` 一致。该准确率只针对前 100 张图片。
 
 本次完整 Python 包版本快照保存在 `resnet_output/environment-pip-freeze.txt`，包含间接依赖；直接依赖的安装清单为仓库根目录的 `requirements-resnet.txt`。`.conda/`、`resnet_output/` 与 LoadGen 构建产物已加入忽略规则。
+
+## 6. cgroup 内存限制（2026-11-05，1,000 张图片基础验证通过）
+
+新增 `cgroup_run_resnet.sh`，使用本机 cgroup v1 的独立组 `/sys/fs/cgroup/memory/resnet-test`，不改动原来的 `run_resnet.sh`。脚本仅创建组、配置内存限制与 swappiness、将当前脚本进程加入组、运行 Python 并输出内存统计。sudo 只用于 cgroup 配置，Python 仍以调用脚本的用户运行。
+
+```bash
+# 小规模验证
+bash /mnt/sdb2/yxr/K_R_benchmarks/inference/cgroup_run_resnet.sh 1000
+
+# 默认测试 50,000 张图片
+bash /mnt/sdb2/yxr/K_R_benchmarks/inference/cgroup_run_resnet.sh
+```
+
+第一个位置参数为图片数量，默认 50,000。脚本中的 `memory_limit=1G` 表示 1 GiB 内存限制；`memory.swappiness=100` 允许积极使用系统已有 swap，不额外限制 memory+swap 总量。最终结果存入 `resnet_output/cgroup_accuracy`，复用原来的预处理缓存。脚本打印组归属、内存与 memory+swap 上限、swappiness、峰值、触限计数及 RSS/cache/swap 统计；同组测试应串行运行。修改内存上限时直接修改 `memory_limit`，例如 `512M` 或 `2G`。
+
+初选限额依据：先在不增加 cgroup 限制的情况下，以同样的模型、SingleStream、batch size 1、4 个预处理线程运行 1,000 张图片，使用 `/usr/bin/time -v` 记录：
+
+| 项目 | 基线实测 |
+| --- | --- |
+| 退出码 | 0 |
+| 图片数 | 1,000 |
+| 正确分类数 / Top-1 准确率 | 775 / 77.5% |
+| 最大 RSS | 807,888 KiB，约 789 MiB |
+| 总墙钟时间 | 17.52 秒 |
+| LoadGen warning / error | 0 / 0 |
+
+日志保存在 `resnet_output/cgroup-test/unrestricted.log`、`unrestricted.time`，基线结果保存在 `resnet_output/cgroup-test/unrestricted_accuracy`。RSS 不等于 cgroup 计费内存，后者还包括计入该组的文件缓存等，因此另外进行了实际受限运行验证。
+
+用户在自己的终端完成 sudo 认证并运行以下命令，助手随后核对落盘日志、结果文件和 cgroup 控制文件：
+
+```bash
+bash /mnt/sdb2/yxr/K_R_benchmarks/inference/cgroup_run_resnet.sh 1000 2>&1 |
+  tee /mnt/sdb2/yxr/K_R_benchmarks/inference/resnet_output/cgroup-test/limited.log
+```
+
+| 验收项 | 受限运行实测 |
+| --- | --- |
+| 脚本报告的 memory cgroup | `/resnet-test`；Python 是入组后启动的子进程，继承该组 |
+| 实际 `memory.limit_in_bytes` | 1,073,741,824 字节，即 1 GiB |
+| 实际层级有效内存上限 | `hierarchical_memory_limit=1073741824` |
+| `memory.memsw.limit_in_bytes` | 9,223,372,036,854,771,712，表示未另设有限的 memory+swap 总量上限 |
+| `memory.swappiness` | 100 |
+| `memory.max_usage_in_bytes` | 790,511,616 字节，约 753.89 MiB |
+| `memory.failcnt` | 0，未触及内存上限 |
+| `memory.oom_control` 中的 `oom_kill` | 0 |
+| 完成图片数 | 1,000 |
+| 正确分类数 / Top-1 准确率 | 775 / 77.5%，与基线一致 |
+| 参考实现报告的运行时间 | 47.266 秒 |
+| LoadGen warning / error | 0 / 0 |
+| 结果文件所属用户 | UID 1003（yxr），Python 未以 root 运行 |
+
+受限运行完成后已执行脚本尾部的统计命令，说明 Python 命令成功返回。独立解码 `mlperf_log_accuracy.json`，确认包含全部 1,000 张不同图片的预测，其中 775 条与标签一致，与 `results.json` 相符。
+
+结论：基础验证通过，已确认组归属、实际内存上限、非零峰值统计和 ResNet 正常完成。此次未触及上限，也没有证明发生换页或内存回收；未执行超限/OOM 压力测试。前后运行环境和负载未受控，不能仅凭时间差认定 cgroup 导致性能下降。默认 50,000 张图片尚未在此限额下完成验证。
+
+脚本末尾的 `total_rss`、`total_cache`、`total_swap` 是 Python 退出后的当前值，可能很小，不能据此判断运行峰值；本次 `total_swap=0` 也只表示取样时的 swap 使用量为 0。运行峰值应查看 `memory.max_usage_in_bytes`。运行结束后核对 `cgroup.procs` 为空，组中没有遗留进程；保留该组和统计供查看，下次运行会重置峰值与触限计数。
+
+脚本已通过 `bash -n`，改动已通过 `git diff --check`。
