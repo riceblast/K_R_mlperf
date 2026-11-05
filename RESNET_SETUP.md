@@ -71,6 +71,8 @@ CFLAGS="-std=c++14" \
 
 ## 4. 运行小规模验证
 
+本节记录首次配置时的 100 张图片验证。脚本后续已改为 Offline 内存规模测试，当前用法与峰值结果见文末第 7 节。
+
 ```bash
 bash /mnt/sdb2/yxr/K_R_benchmarks/inference/run_resnet.sh
 ```
@@ -176,3 +178,9 @@ bash /mnt/sdb2/yxr/K_R_benchmarks/inference/cgroup_run_resnet.sh 1000 2>&1 |
 脚本末尾的 `total_rss`、`total_cache`、`total_swap` 是 Python 退出后的当前值，可能很小，不能据此判断运行峰值；本次 `total_swap=0` 也只表示取样时的 swap 使用量为 0。运行峰值应查看 `memory.max_usage_in_bytes`。运行结束后核对 `cgroup.procs` 为空，组中没有遗留进程；保留该组和统计供查看，下次运行会重置峰值与触限计数。
 
 脚本已通过 `bash -n`，改动已通过 `git diff --check`。
+
+## 7. Offline 与大 batch 内存测试（2026-11-05）
+
+`run_resnet.sh` 现接受 scenario 和 batch size 两个位置参数，例如 `bash run_resnet.sh Offline 12800`；默认 `Offline`、`16`。固定使用 50,000 张已有验证图片和一个推理工作线程，通过专用 `resnet_memory.conf` 将实际加载集合提高到 50,000，不涉及 cgroup。实测配置及峰值 RSS 已写入脚本注释。
+
+接近 128 GiB 的 batch 6,000 实测 123.26 GiB；接近 256 GiB 的 batch 12,800 实测 262.95 GiB；batch 50,000 实测 539.64 GiB，达到 512 GiB 以上。峰值有明显跳变，未精确命中三个目标值；全部测试低于 700 GiB。完整结果、日志位置和 3 TB 推算见 [RESNET_RSS_TEST.md](RESNET_RSS_TEST.md)。

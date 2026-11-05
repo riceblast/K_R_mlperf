@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -e
 
+# 用法：bash run_resnet.sh [scenario，默认 Offline] [batch size，默认 16]
+# 内存测试固定使用全部 50000 张图片、一个推理工作线程，不使用 cgroup。
+# 峰值 RSS 实测（GNU time -v，2026-11-05，GiB=2^30 字节）：
+# Offline / batch 6000：123.26 GiB（接近 128；未精确命中）。
+# Offline / batch 6200：152.83 GiB；6400：156.72 GiB；6500：158.66 GiB。
+# Offline / batch 8192：172.12 GiB。
+# Offline / batch 12800：262.95 GiB（接近 256）。
+# Offline / batch 25000：460.27 GiB；32768：309.33 GiB。
+# Offline / batch 48000：315.57 GiB；50000：539.64 GiB（达到 512 以上）。
+# 上述配置均完成全部 50000 张，Top-1 76.456%；RSS 不随 batch 单调增加。
+# 本次独立测量器在 RSS 超过 700 GiB 时终止对应进程组，实际均未触发。
+# 3 TB（十进制）粗估 batch 约 259000；3 TiB 约 285000，均未实测。
+# 外推按 batch 50000 的单批峰值等比例计算，内存跳变使其仅具量级参考意义。
+# 当前 accuracy 模式实际 batch <= 50000，直接设更大上限不会得到上述外推占用。
+# 完整记录：RESNET_RSS_TEST.md；本脚本只运行推理，不附加内存监控或输出。
 export USE_GPU=no
 
 /mnt/sdb2/yxr/K_R_benchmarks/inference/.conda/resnet50/bin/python \
@@ -9,11 +24,12 @@ export USE_GPU=no
   --model /mnt/sdb2/yxr/K_R_benchmarks/resnet_data/model/resnet50_v1.onnx \
   --dataset-path /mnt/sdb2/yxr/K_R_benchmarks/resnet_data/dataset \
   --mlperf_conf /mnt/sdb2/yxr/K_R_benchmarks/inference/mlperf.conf \
-  --user_conf /mnt/sdb2/yxr/K_R_benchmarks/inference/vision/classification_and_detection/user.conf \
-  --scenario SingleStream \
+  --user_conf /mnt/sdb2/yxr/K_R_benchmarks/inference/resnet_memory.conf \
+  --scenario "${1:-Offline}" \
   --accuracy \
   --count 50000 \
-  --max-batchsize 1 \
-  --threads 4 \
+  --performance-sample-count 50000 \
+  --max-batchsize "${2:-16}" \
+  --threads 1 \
   --cache_dir /mnt/sdb2/yxr/K_R_benchmarks/inference/resnet_output/cache \
   --output /mnt/sdb2/yxr/K_R_benchmarks/inference/resnet_output/accuracy
