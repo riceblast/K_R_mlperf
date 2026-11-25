@@ -126,3 +126,42 @@ QSL 加载阶段耗时用 `loaded_qsl_set` 到 `generated_query_count` 的事件
 `*.Offline.target_qps` 映射到 LoadGen 的 `offline_expected_qps`，表示预期样本吞吐量；ResNet 中可按图片/秒理解。在性能模式下，本仓库依据约 `1.1 × 最短测试时长（秒）× 预期吞吐量` 估算所需样本量，并与最少样本要求取较大值，然后把样本合并成 Offline 查询。该值不会提高 CPU 速度或增加 QueueRunner 线程。
 
 当前脚本带有 `--accuracy`，LoadGen 会按已加载样本集合形成准确率查询，固定遍历这 50,000 张，因此增大 target_qps 不会加快此次运行。如果将来改为性能模式，增大它可能增加测试工作量及运行时间。相关实现见 `loadgen/test_settings_internal.cc` 的 Offline 配置处理和 `loadgen/loadgen.cc` 的准确率查询生成分支。配置文件已补充注释，保持值 1.0。
+
+
+## 500000 条重复样本探索（2026-11-25，按用户要求暂停）
+
+扩展列表 `resnet_output/val_map_500000.txt` 经核对为原有 50000 条有效记录重复 10 次，不复制图片。运行脚本补回必填的 `--dataset-path`，保留用户已设置的列表及 count=500000；`resnet_memory.conf` 的 `performance_sample_count_override` 同步为 500000。固定 Offline、accuracy、推理工作线程 1、样本加载线程 8，仅调整最大 batch。
+
+首组 batch 15000 运行约 1105.01 秒后，按用户要求中断。监测到的进程组峰值 RSS 为 **553.33 GiB**，日志中已有 225000 条预测记录；**未完成全部 500000 条，不计作完整运行验证通过**。测量器设置 1 TiB 终止阈值，未触发。已核实并停止该次测试的独立进程组，没有启动后续配置。
+
+LoadGen 日志确认 total/performance/override 均为 500000，准确率查询包含 500000 个样本。50 万份预处理输入本身约 280.38 GiB，batch 15000 的单份连续输入约 8.41 GiB；队列输入及 ORT 中间张量等另占内存。稳定处理后续批次时会复用内存，不会随累计处理条数持续增长。该结果不能与历史仅加载 50000 条的矩阵直接等比例比较。
+
+原始日志、脚本及配置快照、RSS 采样与中断记录：`resnet_output/rss-500k-benchmark/batch-15000/`。600/700/800 GiB 和 1 TiB 的目标配置尚未完成测试；batch 17500 只是下一步探测建议，未运行。
+
+
+## 100 GB cgroup OOM 验证准备（2026-11-25）
+
+参考 Ligra 的 `scripts/cgroup_run_bfs.sh`，简化更新根目录 `cgroup_run_resnet.sh`：使用 cgroup v1 的独立 `/resnet-test`，内存和 memory+swap 上限均设为 100000000000 字节（十进制 100 GB，内核可能按页对齐），swappiness=0，启用 OOM kill，并重置峰值和 failcnt。只把脚本本身及后续子进程加入分组，随后直接调用 `run_resnet.sh Offline 15000`，保持普通用户运行。主机 SwapTotal=0。
+
+固定加载 500000 条样本的输入数组约 280.38 GiB，因此预期在样本加载阶段触限，不需要等到大 batch 推理。限制对象为 cgroup 计费内存，包含相关缓存和其他开销；不能用进程 RSS 是否先超过 100 GB 判断限制是否生效。应联合核对运行时的 memory cgroup 路径、有效限制值、峰值、failcnt、`memory.oom_control` 的 oom_kill 计数及退出状态。
+
+用户在宿主终端完成 sudo 运行后，已核验本次 **cgroup OOM 验证通过**：
+
+| 核验项 | 实测值 |
+| --- | --- |
+| 进程 memory cgroup | `/resnet-test` |
+| memory 有效上限 | 99,999,997,952 字节 |
+| memory+swap 有效上限 | 99,999,997,952 字节 |
+| cgroup 内存峰值 | 100,000,047,104 字节（约 100 GB／93.13 GiB） |
+| `memory.oom_control` 的 `oom_kill` | 1 |
+| `memory.failcnt` | 0 |
+| `memory.memsw.failcnt` | 266 |
+| 退出码 | 137（日志显示 ResNet Python 被 Killed） |
+| swap | 主机为 0；swappiness=0 |
+| 结束后的 `cgroup.procs` | 空 |
+
+有效限制经内核按页对齐；记录到的计费峰值比有效限制高 48 KiB。此次计数增加体现在 memory+swap 的 failcnt，不能只看 `memory.failcnt`。分组在测试前不存在，本次 `oom_kill=1` 联合进程归属、退出码及 Killed 日志确认由该分组 OOM 杀死进程。
+
+日志已形成 500000 个样本的加载集合，但尚未生成查询；结合该输入集合约 280.38 GiB 的内存需求，可确认触限发生在样本加载阶段。此处验证的是内存限制及 OOM 功能，不是完整推理成功。
+
+原始日志、退出码、完整 cgroup 计数快照和结论分别保存于 `resnet_output/cgroup-100gb-test/run.log`、`exit_code.txt`、`cgroup-after.json`／`cgroup-after.txt`、`test-status.json`。测试已结束，无剩余测试进程，不再启动其他测试；此前 600 GiB 至 1 TiB 实验继续暂停。

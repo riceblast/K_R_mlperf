@@ -28,12 +28,13 @@ export USE_GPU=no
   --profile resnet50-onnxruntime \
   --model /mnt/sdb2/yxr/K_R_benchmarks/resnet_data/model/resnet50_v1.onnx \
   --dataset-path /mnt/sdb2/yxr/K_R_benchmarks/resnet_data/dataset \
+  --dataset-list /mnt/sdb2/yxr/K_R_benchmarks/inference/resnet_output/val_map_500000.txt \
   --mlperf_conf /mnt/sdb2/yxr/K_R_benchmarks/inference/mlperf.conf \
   --user_conf /mnt/sdb2/yxr/K_R_benchmarks/inference/resnet_memory.conf \
   --scenario "${1:-Offline}" \
   --accuracy \
-  --count 50000 \
-  --performance-sample-count 50000 \
+  --count 500000 \
+  --performance-sample-count 500000 \
   --max-batchsize "${2:-16}" \
   --threads 1 \
   --cache_dir /mnt/sdb2/yxr/K_R_benchmarks/inference/resnet_output/cache \
