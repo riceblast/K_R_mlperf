@@ -165,3 +165,9 @@ LoadGen 日志确认 total/performance/override 均为 500000，准确率查询�
 日志已形成 500000 个样本的加载集合，但尚未生成查询；结合该输入集合约 280.38 GiB 的内存需求，可确认触限发生在样本加载阶段。此处验证的是内存限制及 OOM 功能，不是完整推理成功。
 
 原始日志、退出码、完整 cgroup 计数快照和结论分别保存于 `resnet_output/cgroup-100gb-test/run.log`、`exit_code.txt`、`cgroup-after.json`／`cgroup-after.txt`、`test-status.json`。测试已结束，无剩余测试进程，不再启动其他测试；此前 600 GiB 至 1 TiB 实验继续暂停。
+
+### 参数化及允许 swap 的复测准备
+
+`cgroup_run_resnet.sh` 顶部改为 `memory_limit_gb=100`（十进制 GB，写入接口前乘以 1000000000）和 `batch_size=15000`。根据后续允许积极使用 swap 的要求，保留 swappiness=100，并先将 memory+swap 合计上限放开为 -1，再设置内存上限；OOM kill 仍启用。
+
+已通过 Bash 语法和差异检查。用户自行运行实际复测；运行前主机 SwapTotal 仍为 0，只有启用实际 swap 后才能验证交换行为。新日志目录为 `resnet_output/cgroup-swap-retest/`，其中保存了脚本快照和运行前的 OOM 等计数，以便按差值核验；此前无 swap 的 OOM 验证记录保留。

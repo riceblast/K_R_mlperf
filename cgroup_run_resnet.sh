@@ -2,11 +2,12 @@
 set -e
 
 cgroup=/sys/fs/cgroup/memory/resnet-test
-memory_limit=100000000000 # 100 GB（十进制），内存与 swap 合计也限制为此值。
+memory_limit_gb=100 # GB 为十进制，1 GB = 1000000000 字节。
+batch_size=15000
 
 sudo mkdir -p "$cgroup"
-echo "$memory_limit" | sudo tee "$cgroup/memory.limit_in_bytes" > /dev/null
-echo "$memory_limit" | sudo tee "$cgroup/memory.memsw.limit_in_bytes" > /dev/null
+echo -1 | sudo tee "$cgroup/memory.memsw.limit_in_bytes" > /dev/null
+echo "$((memory_limit_gb * 1000000000))" | sudo tee "$cgroup/memory.limit_in_bytes" > /dev/null
 echo 100 | sudo tee "$cgroup/memory.swappiness" > /dev/null
 echo 0 | sudo tee "$cgroup/memory.oom_control" > /dev/null
 echo 0 | sudo tee "$cgroup/memory.max_usage_in_bytes" "$cgroup/memory.failcnt" > /dev/null
@@ -15,4 +16,4 @@ echo 0 | sudo tee "$cgroup/memory.max_usage_in_bytes" "$cgroup/memory.failcnt" >
 echo $$ | sudo tee "$cgroup/cgroup.procs" > /dev/null
 awk -F: '$2 == "memory" {print "memory cgroup: " $3}' /proc/self/cgroup
 
-exec bash /mnt/sdb2/yxr/K_R_benchmarks/inference/run_resnet.sh Offline 15000
+exec bash /mnt/sdb2/yxr/K_R_benchmarks/inference/run_resnet.sh Offline "$batch_size"
