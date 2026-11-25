@@ -3,7 +3,12 @@ set -e
 
 # 用法：bash run_resnet.sh [scenario，默认 Offline] [batch size，默认 16]
 # 内存测试固定使用全部 50000 张图片、一个推理工作线程，不使用 cgroup。
-# 峰值 RSS 实测（GNU time -v，2026-11-05，GiB=2^30 字节）：
+# 样本加载独立使用 8 个线程，不改变推理工作线程数或 batch 划分。
+# 8线程加载复测 Offline/batch 6000：峰值 123.41 GiB，加载约 14.67 秒。
+# 50000 张预测与串行版本逐样本完全一致，Top-1 76.456%。
+# 同 batch 6000 对比：threads=1 为 181.07秒/123.40GiB，32 为 180.72秒/251.08GiB。
+# 32工作线程仅快约0.19%，内存约翻倍，未见有效加速，保持 --threads 1。
+# 以下为修改前串行加载的历史峰值 RSS（2026-11-05，GiB=2^30 字节）：
 # Offline / batch 6000：123.26 GiB（接近 128；未精确命中）。
 # Offline / batch 6200：152.83 GiB；6400：156.72 GiB；6500：158.66 GiB。
 # Offline / batch 8192：172.12 GiB。

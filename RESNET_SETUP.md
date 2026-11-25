@@ -184,3 +184,7 @@ bash /mnt/sdb2/yxr/K_R_benchmarks/inference/cgroup_run_resnet.sh 1000 2>&1 |
 `run_resnet.sh` 现接受 scenario 和 batch size 两个位置参数，例如 `bash run_resnet.sh Offline 12800`；默认 `Offline`、`16`。固定使用 50,000 张已有验证图片和一个推理工作线程，通过专用 `resnet_memory.conf` 将实际加载集合提高到 50,000，不涉及 cgroup。实测配置及峰值 RSS 已写入脚本注释。
 
 接近 128 GiB 的 batch 6,000 实测 123.26 GiB；接近 256 GiB 的 batch 12,800 实测 262.95 GiB；batch 50,000 实测 539.64 GiB，达到 512 GiB 以上。峰值有明显跳变，未精确命中三个目标值；全部测试低于 700 GiB。完整结果、日志位置和 3 TB 推算见 [RESNET_RSS_TEST.md](RESNET_RSS_TEST.md)。
+
+后续将共享 Dataset 的样本加载改为独立的 8 线程池，保持单个推理工作线程不变。batch 6,000 完整复测通过，50,000 张预测与串行版本逐项一致，峰值 RSS 123.41 GiB；加载阶段约 14.67 秒，历史串行记录约 27.12 秒。总运行时间本次为 185.07 秒，历史为 183.05 秒，并未观察到整体加速。完整对比见上述报告末节，其余 batch 尚未按并行加载版本重测。
+
+另按固定 batch 6,000 对比 `--threads 1` 与 `32`：完整运行分别为 181.07 秒、180.72 秒，峰值分别为 123.40 GiB、251.08 GiB，预测逐项一致。32 线程仅快约 0.19%，未显示有效加速且内存约翻倍，正式脚本保持 1。`resnet_memory.conf` 已说明 Offline.target_qps 的含义，当前准确率模式下提高它不会加速。

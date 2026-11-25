@@ -7,6 +7,7 @@ dataset related classes and methods
 import logging
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -55,8 +56,10 @@ class Dataset():
 
     def load_query_samples(self, sample_list):
         self.image_list_inmemory = {}
-        for sample in sample_list:
-            self.image_list_inmemory[sample], _ = self.get_item(sample)
+        # Load samples concurrently, preserving their requested index order.
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            for sample, item in zip(sample_list, executor.map(self.get_item, sample_list)):
+                self.image_list_inmemory[sample] = item[0]
         self.last_loaded = time.time()
 
     def unload_query_samples(self, sample_list):
