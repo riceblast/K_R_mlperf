@@ -171,3 +171,7 @@ LoadGen 日志确认 total/performance/override 均为 500000，准确率查询�
 `cgroup_run_resnet.sh` 顶部改为 `memory_limit_gb=100`（十进制 GB，写入接口前乘以 1000000000）和 `batch_size=15000`。根据后续允许积极使用 swap 的要求，保留 swappiness=100，并先将 memory+swap 合计上限放开为 -1，再设置内存上限；OOM kill 仍启用。
 
 已通过 Bash 语法和差异检查。用户自行运行实际复测；运行前主机 SwapTotal 仍为 0，只有启用实际 swap 后才能验证交换行为。新日志目录为 `resnet_output/cgroup-swap-retest/`，其中保存了脚本快照和运行前的 OOM 等计数，以便按差值核验；此前无 swap 的 OOM 验证记录保留。
+
+用户完成复测后核验：内存有效上限为 99,999,997,952 字节，memory+swap 合计上限已放开为 9,223,372,036,854,771,712 字节（内核无限制值），swappiness=100，参数修改生效。cgroup 内存峰值为 100,000,079,872 字节，ResNet 被 Killed，退出码 137；oom_kill 从 1 增至 2，本次新增 1 次。memory.failcnt=271，memory.memsw.failcnt 仍为历史值 266、没有增加。结束后 cgroup.procs 为空。
+
+运行前后系统 SwapTotal 均为 0，当前 `/proc/swaps` 也为空。此次再次验证了内存上限与 OOM 行为，但没有验证实际 swap 换页，也没有完成推理；仅允许 swap 的配置不会自动创建交换空间。日志、前后计数及结论保存在 `resnet_output/cgroup-swap-retest/`，测试已结束，不启动后续任务。
